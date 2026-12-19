@@ -21,4 +21,4 @@ jobs:
       ci_tools_version: 7b1ba0a5651e9fd85cf555f950d5f8bef88adf7e
       extension_name: rusty_sheet
       extra_toolchains: rust;python3
-      exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;linux_amd64_musl;windows_amd64_mingw'
+      exclude_archs: 'wasm_mvp;wasm_eh;wasm_threads;linux_amd64_musl'

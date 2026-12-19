@@ -63,7 +63,15 @@ impl XlsxSpreadsheet {
     /// # Returns
     /// Result containing the initialized XlsxSpreadsheet or an error
     pub(crate) fn open(file_name: &str) -> Result<XlsxSpreadsheet, RustySheetError> {
-        let (zip, number_formats, sheets) = excel::open(file_name, load_workbook, load_number_formats)?;
+        Self::open_with_reader(file_name, UnifiedReader::new(file_name)?)
+    }
+
+    pub(crate) fn open_with_reader(
+        file_name: &str,
+        reader: UnifiedReader,
+    ) -> Result<XlsxSpreadsheet, RustySheetError> {
+        let (zip, number_formats, sheets) =
+            excel::open_with_reader(file_name, reader, load_workbook, load_number_formats)?;
         Ok(XlsxSpreadsheet {
             name: file_name.to_owned(),
             zip,

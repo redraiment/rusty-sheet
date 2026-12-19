@@ -73,7 +73,13 @@ impl XlsSpreadsheet {
     /// * `Result<XlsSpreadsheet, RustySheetError>` - Initialized spreadsheet or error
     pub(crate) fn open(file_name: &str) -> Result<XlsSpreadsheet, RustySheetError> {
         // Open file from local path or remote URL
-        let mut reader = UnifiedReader::new(file_name)?;
+        Self::open_with_reader(file_name, UnifiedReader::new(file_name)?)
+    }
+
+    pub(crate) fn open_with_reader(
+        file_name: &str,
+        mut reader: UnifiedReader,
+    ) -> Result<XlsSpreadsheet, RustySheetError> {
         let cfb = Cfb::new(&mut reader)?;
         let mut reader = cfb.read("Workbook")
             .ok_none_else(|| cfb.read("Book"))?
