@@ -37,8 +37,28 @@ where
     F: Fn(&mut ZipArchive<UnifiedReader>, bool) -> Result<Vec<CellType>, RustySheetError>,
 {
     // Open file from local path or remote URL
-    let mut reader = UnifiedReader::new(file_name)?;
+    open_with_reader(
+        file_name,
+        UnifiedReader::new(file_name)?,
+        load_workbook,
+        load_number_formats,
+    )
+}
     
+pub(super) fn open_with_reader<W, F>(
+    file_name: &str,
+    mut reader: UnifiedReader,
+    load_workbook: W,
+    load_number_formats: F,
+) -> Result<(
+    ZipArchive<UnifiedReader>,
+    Vec<CellType>,
+    Vec<(String, String)>
+), RustySheetError>
+where
+    W: Fn(&mut ZipArchive<UnifiedReader>) -> Result<(Vec<(String, String)>, bool), RustySheetError>,
+    F: Fn(&mut ZipArchive<UnifiedReader>, bool) -> Result<Vec<CellType>, RustySheetError>,
+{
     // Check if password protected
     if is_password_protected(&mut reader) {
         Err(SpreadsheetError::SpreadsheetPasswordProtectedError(file_name.to_owned()))?;

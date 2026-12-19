@@ -3,6 +3,7 @@ use crate::database::column::ColumnType;
 use crate::database::table::Table;
 use crate::error::ResultMessage;
 use crate::error::RustySheetError;
+use crate::helpers::reader::UnifiedReader;
 use crate::spreadsheet::cell::Cell;
 use crate::spreadsheet::cell::CellType;
 use crate::spreadsheet::ods::OdsSpreadsheet;
@@ -15,6 +16,7 @@ use glob::Pattern;
 use sheet::Sheet;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::io::{Read, Seek, SeekFrom};
 use thiserror::Error;
 
 pub(crate) mod cell;
@@ -179,6 +181,34 @@ pub(crate) trait Spreadsheet {
     ) -> Result<Vec<Sheet>, RustySheetError>;
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum EtFormat {
+    Biff8,
+    Ooxml,
+}
+
+fn detect_et_format<R: Read + Seek>(
+    reader: &mut R,
+    file_name: &str,
+) -> Result<EtFormat, RustySheetError> {
+    let mut signature = [0; 8];
+    reader.read_exact(&mut signature)?;
+    reader.seek(SeekFrom::Start(0))?;
+
+    if signature == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
+        Ok(EtFormat::Biff8)
+    } else if signature.starts_with(b"PK\x03\x04")
+        || signature.starts_with(b"PK\x05\x06")
+        || signature.starts_with(b"PK\x07\x08")
+    {
+        Ok(EtFormat::Ooxml)
+    } else {
+        Err(SpreadsheetError::SpreadsheetFormatError(
+            file_name.to_owned(),
+        ))?
+    }
+}
+
 /// Opens a spreadsheet file based on its format
 ///
 /// Automatically detects the file format from the extension and returns
@@ -193,7 +223,18 @@ pub(crate) fn open_spreadsheet(file_name: &str) -> Result<Box<dyn Spreadsheet + 
     match extension {
         "xlsx" | "xlsm" | "xlam" => Ok(Box::new(XlsxSpreadsheet::open(file_name)?)),
         "xlsb" => Ok(Box::new(XlsbSpreadsheet::open(file_name)?)),
-        "xls" | "xla" | "et" | "ett" => Ok(Box::new(XlsSpreadsheet::open(file_name)?)),
+        "xls" | "xla" => Ok(Box::new(XlsSpreadsheet::open(file_name)?)),
+        "et" | "ett" => {
+            let mut reader = UnifiedReader::new(file_name)?;
+            match detect_et_format(&mut reader, file_name)? {
+                EtFormat::Biff8 => Ok(Box::new(XlsSpreadsheet::open_with_reader(
+                    file_name, reader,
+                )?)),
+                EtFormat::Ooxml => Ok(Box::new(XlsxSpreadsheet::open_with_reader(
+                    file_name, reader,
+                )?)),
+            }
+        }
         "ods" => Ok(Box::new(OdsSpreadsheet::open(file_name)?)),
         _ => Err(SpreadsheetError::SpreadsheetFormatError(file_name.to_owned()))?,
     }
@@ -224,4 +265,45 @@ pub(crate) fn open_spreadsheets(files: &Vec<String>, patterns: &Option<Vec<(Opti
         (spreadsheet, sheet_name_patterns)
     }).collect::<Vec<_>>();
     Ok(spreadsheets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn detects_legacy_et_container_and_rewinds_reader() {
+        let signature = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+        let mut reader = Cursor::new(signature);
+
+        assert_eq!(
+            detect_et_format(&mut reader, "legacy.et").unwrap(),
+            EtFormat::Biff8
+        );
+        assert_eq!(reader.position(), 0);
+    }
+
+    #[test]
+    fn detects_ooxml_et_container_and_rewinds_reader() {
+        let mut reader = Cursor::new(b"PK\x03\x04rest".to_vec());
+
+        assert_eq!(
+            detect_et_format(&mut reader, "modern.et").unwrap(),
+            EtFormat::Ooxml
+        );
+        assert_eq!(reader.position(), 0);
+    }
+
+    #[test]
+    fn rejects_unknown_et_container() {
+        let mut reader = Cursor::new(b"not an ET file".to_vec());
+
+        assert!(matches!(
+            detect_et_format(&mut reader, "invalid.et"),
+            Err(RustySheetError::SpreadsheetError(
+                SpreadsheetError::SpreadsheetFormatError(_)
+            ))
+        ));
+    }
 }
